@@ -30,6 +30,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./auth-pages": {
+      "types": "./dist/auth-pages/index.d.ts",
+      "default": "./dist/auth-pages/index.js"
     }
   },
   "files": [
