@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { challenge, client, refused, session } from './helpers.js';
+
+const LOGIN = '/api/identity/v2/login';
+const MFA = '/api/identity/v2/login/mfa';
+
+test('signIn sends a 43-character challenge and signs in', async () => {
+  const { auth, identity } = client({ [LOGIN]: [session()] });
+  const result = await auth.signIn({ username: 'jane', password: 'secret' });
+
+  assert.equal(result.kind, 'signedIn');
+  assert.equal(result.user.username, 'jane');
+  assert.equal(auth.getUser().fullName, 'Jane Doe');
+  assert.equal(identity.calls[0].body.codeChallenge.length, 43);
+});
+
+test('signIn with MFA keeps the handle and proves the same verifier', async () => {
+  const { auth, identity } = client({ [LOGIN]: [challenge(0, 'handle-1')], [MFA]: [refused(1), session()] });
+
+  assert.deepEqual(await auth.signIn({ username: 'jane', password: 'secret' }), { kind: 'mfaRequired' });
+  assert.equal(auth.getUser(), null);
+  assert.deepEqual(await auth.completeMfa('000000'), { kind: 'refused', reason: 'invalidProof' });
+  assert.equal((await auth.completeMfa(' 123456 ')).kind, 'signedIn');
+
+  const [login, wrong, right] = identity.calls;
+  assert.equal(right.headers.Authorization, 'Operation handle-1');
+  assert.equal(right.body.code, '123456');
+  assert.equal(wrong.body.codeVerifier, right.body.codeVerifier);
+  const expected = createHash('sha256').update(right.body.codeVerifier).digest('base64url');
+  assert.equal(login.body.codeChallenge, expected);
+});
+
+test('completeMfa without a pending sign-in is refused', async () => {
+  const { auth } = client({});
+  assert.deepEqual(await auth.completeMfa('123456'), { kind: 'refused', reason: 'noPendingSignIn' });
+});
+
+test('a locked MFA operation ends the pending sign-in', async () => {
+  const { auth } = client({ [LOGIN]: [challenge(0, 'h')], [MFA]: [refused(5)] });
+  await auth.signIn({ username: 'jane', password: 'secret' });
+  assert.deepEqual(await auth.completeMfa('1'), { kind: 'refused', reason: 'attemptsExhausted' });
+  assert.deepEqual(await auth.completeMfa('2'), { kind: 'refused', reason: 'noPendingSignIn' });
+});
+
+test('steps only the page can do answer stepRequired', async () => {
+  for (const [step, name] of [[1, 'passwordChange'], [3, 'mfaEnrollment'], [2, 'mfaRecovery'], [4, 'emailVerification']]) {
+    const { auth } = client({ [LOGIN]: [challenge(step, step < 2 || step === 3 ? 'h' : null)] });
+    assert.deepEqual(await auth.signIn({ username: 'jane', password: 'secret' }), { kind: 'stepRequired', step: name });
+  }
+});
+
+test('refusals name the reason', async () => {
+  for (const [code, reason] of [[1, 'invalidProof'], [5, 'attemptsExhausted'], [6, 'accountUnavailable'], [21, 'passwordSignInDisabled']]) {
+    const { auth } = client({ [LOGIN]: [refused(code)] });
+    assert.deepEqual(await auth.signIn({ username: 'jane', password: 'x' }), { kind: 'refused', reason });
+  }
+});
+
+test('a down or unreachable server is temporarilyUnavailable', async () => {
+  for (const answer of ['network', refused(8, 503), { status: 502, body: null }]) {
+    const { auth } = client({ [LOGIN]: [answer] });
+    assert.deepEqual(await auth.signIn({ username: 'jane', password: 'x' }), { kind: 'temporarilyUnavailable' });
+  }
+});
+
+test('camelCase hosts work too', async () => {
+  const camel = { kind: 'session', session: { token: 'a.e30.s', tokenLifeTimeInSeconds: 60, refreshToken: 'r', flow: 0, userData: { username: 'kim' } } };
+  const { auth } = client({ [LOGIN]: [{ status: 200, body: camel }] });
+  assert.equal((await auth.signIn({ username: 'kim', password: 'x' })).user.username, 'kim');
+});
+
+test('signIn rejects missing credentials', async () => {
+  const { auth } = client({});
+  await assert.rejects(auth.signIn({ username: 'jane' }), TypeError);
+});
