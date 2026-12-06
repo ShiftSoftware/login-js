@@ -12,7 +12,8 @@ const TRANSIENT = new Set(['unavailable', 'attemptsExhausted']);
 
 type RefreshAnswer =
   | { kind: 'session'; token: unknown }
-  | { kind: 'refused'; reason: string; step?: string }
+  | { kind: 'refused'; reason: string }
+  | { kind: 'stepOwed'; step: string }
   | { kind: 'unavailable' };
 
 export function getToken(context: Context): Promise<TokenResult> {
@@ -64,7 +65,12 @@ async function refresh(context: Context, session: Session): Promise<TokenResult>
   }
   if (answer.kind === 'refused') {
     context.endSession();
-    return signInRequired(answer.reason, answer.step);
+    return signInRequired(answer.reason);
+  }
+  // Kept like the Blazor client: the session stays stored and its access token is used while it lasts, and each
+  // later call asks again, so the session carries on once the step is done (for example the password is changed).
+  if (answer.kind === 'stepOwed') {
+    return session.accessExpiresAt - now > 0 ? tokenAvailable(session) : signInRequired('challenge', answer.step);
   }
 
   context.failures += 1;
@@ -83,7 +89,7 @@ function readV2(response: Response): RefreshAnswer {
     return TRANSIENT.has(reason) ? { kind: 'unavailable' } : { kind: 'refused', reason };
   }
   // A step is now owed, for example an administrator forced a password change.
-  if (kind === 'challenge') return { kind: 'refused', reason: 'challenge', step: stepName(field(field(response.body, 'challenge'), 'step')) };
+  if (kind === 'challenge') return { kind: 'stepOwed', step: stepName(field(field(response.body, 'challenge'), 'step')) };
   return { kind: 'unavailable' };
 }
 

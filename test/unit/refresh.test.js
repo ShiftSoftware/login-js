@@ -46,10 +46,23 @@ test('a refused refresh clears the session and tells listeners', async () => {
   assert.deepEqual(seen, [null]);
 });
 
-test('an owed step after refresh asks for sign-in with the step', async () => {
-  const { auth, time } = await signedIn({ [REFRESH]: [challenge(1)] });
-  time.advance(900_000);
+test('an owed step keeps the session, like the Blazor client', async () => {
+  const { auth, identity, time, storage } = await signedIn({ [REFRESH]: [challenge(1), challenge(1), session()] });
+  const seen = [];
+  auth.onUserChange((user) => seen.push(user));
+  time.advance(870_000);
+  // 30 seconds of access are left, so the current token is still handed out.
+  assert.equal((await auth.getToken()).kind, 'tokenAvailable');
+
+  time.advance(60_000);
   assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'challenge', step: 'passwordChange' });
+  assert.notEqual(auth.getUser(), null);
+  assert.notEqual(storage.getItem('loginjs.session'), null);
+  assert.deepEqual(seen, []);
+
+  // Once the step is done, the next call renews as usual.
+  assert.equal((await auth.getToken()).kind, 'tokenAvailable');
+  assert.equal(identity.calls.filter((c) => c.path === REFRESH).length, 3);
 });
 
 test('an unreachable server keeps the session and backs off', async () => {

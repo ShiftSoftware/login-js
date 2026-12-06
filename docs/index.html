@@ -486,7 +486,7 @@ if (result.kind === 'signedIn') location.replace(result.returnUrl);</code></pre>
         <h4>Resolves with</h4>
         <div class="outs">
           <span class="o ok">tokenAvailable</span><span><code>token</code> and <code>expiresAt</code> (ms since 1970).</span>
-          <span class="o stop">signInRequired</span><span>No session, or it has ended. <code>reason</code> says why.</span>
+          <span class="o stop">signInRequired</span><span>No session, or it has ended. <code>reason</code> says why. With <code>reason: 'challenge'</code> and a <code>step</code>, Identity wants a step first, such as a password change an administrator asked for: the session is kept, and the next call renews it once the step is done.</span>
           <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. The session is kept; <code>retryAfter</code> is in seconds.</span>
         </div>
 <pre><code>const t = await auth.getToken();
