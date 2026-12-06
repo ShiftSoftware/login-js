@@ -72,8 +72,8 @@ test('an unreachable server keeps the session and backs off', async () => {
   assert.equal((await auth.getToken()).kind, 'tokenAvailable');
 
   time.advance(40_000);
-  assert.deepEqual(await auth.getToken(), { kind: 'temporarilyUnavailable', retryAfter: 4 });
-  assert.deepEqual(await auth.getToken(), { kind: 'temporarilyUnavailable', retryAfter: 4 });
+  assert.deepEqual(await auth.getToken(), { kind: 'temporarilyUnavailable', cause: 'network', retryAfter: 4 });
+  assert.deepEqual(await auth.getToken(), { kind: 'temporarilyUnavailable', cause: 'network', retryAfter: 4 });
   assert.equal(identity.calls.filter((c) => c.path === REFRESH).length, 2);
 
   time.advance(4_000);

@@ -1,7 +1,7 @@
 import type { Context } from './context.ts';
-import { field, isUnavailable, postJson } from './http.ts';
+import { field, isUnavailable, postJson, unavailable } from './http.ts';
 import { createGuidVerifier, sha512HexChallenge } from './pkce.ts';
-import { sessionFromToken } from './protocol.ts';
+import { refused, sessionFromToken } from './protocol.ts';
 import type { RedirectResult } from './types.ts';
 
 const AUTH_CODE_PAGE = '/Identity/Auth/AuthCode';
@@ -35,11 +35,11 @@ export async function handleRedirect(context: Context, url?: string): Promise<Re
   if (!verifier) return { kind: 'refused', reason: 'noPendingSignIn' };
 
   const response = await postJson(context, EXCHANGE, { AuthCode: code, AppId: appId, CodeVerifier: verifier });
-  if (isUnavailable(response.status)) return { kind: 'temporarilyUnavailable' };
+  if (isUnavailable(response.status)) return unavailable(response);
   // The code works once, so the verifier is useless after a definite answer.
   context.storage.removeItem(context.redirectKey);
   const session = response.status === 200 ? sessionFromToken(field(response.body, 'entity'), context.now(), 'app') : null;
-  if (!session) return { kind: 'refused', reason: 'invalidCode' };
+  if (!session) return refused('invalidCode', response.body);
 
   context.startSession(session);
   const returnUrl = '/' + (address.searchParams.get('ReturnUrl') ?? '').replace(/^\/+/, '');

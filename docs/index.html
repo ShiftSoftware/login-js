@@ -441,8 +441,8 @@ unsubscribe();</code></pre>
           <span class="o ok">signedIn</span><span>Done. <code>user</code> holds the signed-in user.</span>
           <span class="o step">mfaRequired</span><span>Ask for the code and call <a href="#completeMfa">completeMfa</a>.</span>
           <span class="o step">stepRequired</span><span>The account needs a step only the page does. <code>step</code> is <code>passwordChange</code>, <code>mfaEnrollment</code>, <code>mfaRecovery</code> or <code>emailVerification</code>; use <a href="#signInWithPage">signInWithPage</a>.</span>
-          <span class="o stop">refused</span><span><code>reason</code> is the server's: <code>invalidProof</code> (wrong password or user, or a wrong MFA code, which can be retried), <code>attemptsExhausted</code> (10 failures in 15 minutes), <code>accountUnavailable</code>, <code>passwordSignInDisabled</code>, <code>noPendingSignIn</code>.</span>
-          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. Try again later.</span>
+          <span class="o stop">refused</span><span><code>reason</code> is the server's: <code>invalidProof</code> (wrong password or user, or a wrong MFA code, which can be retried), <code>attemptsExhausted</code> (10 failures in 15 minutes), <code>accountUnavailable</code>, <code>passwordSignInDisabled</code>, <code>noPendingSignIn</code>. When the server says more, <code>serverMessage</code> and <code>passwordFailure</code> carry it.</span>
+          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. Try again later. <code>cause</code> says why: <code>network</code> (no answer; browsers hide whether it was the network or CORS), <code>timeout</code> (no answer in 30 seconds) or <code>server</code> (an error answer, with its HTTP <code>status</code>).</span>
         </div>
 <pre><code>const result = await auth.signIn({ username, password });
 if (result.kind === 'mfaRequired') showCodeField();</code></pre>
@@ -472,7 +472,7 @@ if (result.kind === 'mfaRequired') showCodeField();</code></pre>
         <h4>Resolves with</h4>
         <div class="outs">
           <span class="o ok">signedIn</span><span>With <code>user</code> and <code>returnUrl</code>.</span>
-          <span class="o stop">refused</span><span><code>noCode</code>, <code>noPendingSignIn</code>, or <code>invalidCode</code> when the code is used, expired or from another device.</span>
+          <span class="o stop">refused</span><span><code>noCode</code>, <code>noPendingSignIn</code>, or <code>invalidCode</code> when the code is used, expired or from another device, with the server's <code>serverMessage</code>.</span>
         </div>
 <pre><code>const result = await auth.handleRedirect();
 if (result.kind === 'signedIn') location.replace(result.returnUrl);</code></pre>
@@ -487,7 +487,7 @@ if (result.kind === 'signedIn') location.replace(result.returnUrl);</code></pre>
         <div class="outs">
           <span class="o ok">tokenAvailable</span><span><code>token</code> and <code>expiresAt</code> (ms since 1970).</span>
           <span class="o stop">signInRequired</span><span>No session, or it has ended. <code>reason</code> says why. With <code>reason: 'challenge'</code> and a <code>step</code>, Identity wants a step first, such as a password change an administrator asked for: the session is kept, and the next call renews it once the step is done.</span>
-          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. The session is kept; <code>retryAfter</code> is in seconds.</span>
+          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. The session is kept; <code>retryAfter</code> is in seconds, and <code>cause</code> and <code>status</code> say why, as for <code>signIn</code>.</span>
         </div>
 <pre><code>const t = await auth.getToken();
 if (t.kind === 'tokenAvailable') {

@@ -29,7 +29,7 @@ test('the code from Identity is exchanged for an app session, once', async () =>
   assert.equal(JSON.parse(storage.getItem('loginjs.session')).source, 'app');
 
   storage.setItem('loginjs.session.redirect', verifier);
-  assert.deepEqual(await auth.handleRedirect(callback), { kind: 'refused', reason: 'invalidCode' });
+  assert.deepEqual(await auth.handleRedirect(callback), { kind: 'refused', reason: 'invalidCode', serverMessage: 'Failed to generate the token' });
 });
 
 test('an app session renews through api/Auth/Refresh', async () => {
@@ -49,5 +49,5 @@ test('a code exchanged with another device\'s verifier is refused', async () => 
   const { auth, storage } = liveClient();
   const entity = await codeFor(auth, storage, '/');
   storage.setItem('loginjs.session.redirect', crypto.randomUUID());
-  assert.deepEqual(await auth.handleRedirect('http://localhost:5300/Auth/Token?AuthCode=' + entity.Code), { kind: 'refused', reason: 'invalidCode' });
+  assert.deepEqual(await auth.handleRedirect('http://localhost:5300/Auth/Token?AuthCode=' + entity.Code), { kind: 'refused', reason: 'invalidCode', serverMessage: 'Failed to generate the token' });
 });

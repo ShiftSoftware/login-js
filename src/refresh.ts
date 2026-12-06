@@ -1,7 +1,7 @@
 import type { Context } from './context.ts';
-import { type Response, field, isUnavailable, postJson } from './http.ts';
+import { type Response, field, isUnavailable, postJson, unavailable } from './http.ts';
 import { failureName, sessionFromToken, stepName } from './protocol.ts';
-import type { Session, TokenResult } from './types.ts';
+import type { Session, TokenResult, Unavailable } from './types.ts';
 
 // shortcut: v2/refresh refuses sessions from the app-code exchange (they belong to the app, not to Identity), so
 // those renew through the legacy api/Auth/Refresh. Move them to v2 when ShiftIdentity's v2/refresh accepts them.
@@ -31,7 +31,7 @@ export function getToken(context: Context): Promise<TokenResult> {
     return Promise.resolve(signInRequired('refreshTokenExpired'));
   }
   if (now < context.retryAt) {
-    return Promise.resolve(left > 0 ? tokenAvailable(session) : temporarilyUnavailable(context.retryAt - now));
+    return Promise.resolve(left > 0 ? tokenAvailable(session) : temporarilyUnavailable(context.retryAt - now, context.lastFailure));
   }
 
   const refreshing = refresh(context, session).finally(() => {
@@ -73,11 +73,12 @@ async function refresh(context: Context, session: Session): Promise<TokenResult>
     return session.accessExpiresAt - now > 0 ? tokenAvailable(session) : signInRequired('challenge', answer.step);
   }
 
+  context.lastFailure = unavailable(response);
   context.failures += 1;
   const delay = Math.min(context.backoffMaxMs, context.backoffInitialMs * 2 ** (context.failures - 1));
   context.retryAt = now + delay;
   const left = session.accessExpiresAt - now;
-  return left > 0 ? tokenAvailable(session) : temporarilyUnavailable(delay);
+  return left > 0 ? tokenAvailable(session) : temporarilyUnavailable(delay, context.lastFailure);
 }
 
 function readV2(response: Response): RefreshAnswer {
@@ -109,6 +110,6 @@ function signInRequired(reason: string, step?: string): TokenResult {
   return step === undefined ? { kind: 'signInRequired', reason } : { kind: 'signInRequired', reason, step };
 }
 
-function temporarilyUnavailable(delayMs: number): TokenResult {
-  return { kind: 'temporarilyUnavailable', retryAfter: Math.ceil(delayMs / 1000) };
+function temporarilyUnavailable(delayMs: number, why: Unavailable): TokenResult {
+  return { ...why, retryAfter: Math.ceil(delayMs / 1000) };
 }

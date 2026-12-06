@@ -1,12 +1,16 @@
 import type { Context } from './context.ts';
+import type { Unavailable } from './types.ts';
 
 export interface Response {
   status: number;
   body: Record<string, unknown> | null;
+  // Set only for status 0: the request got no answer, or none in time.
+  failure?: 'network' | 'timeout';
 }
 
 // Every request Login JS makes goes through postJson. A network failure, a CORS refusal or a timeout is
-// reported as status 0, so callers handle one shape and never a thrown error.
+// reported as status 0, so callers handle one shape and never a thrown error. Browsers do not say why a request
+// got no answer (CORS failures are hidden on purpose), so only a timeout can be told apart.
 export async function postJson(context: Context, path: string, body: unknown, headers?: Record<string, string>): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), context.timeoutMs);
@@ -19,7 +23,7 @@ export async function postJson(context: Context, path: string, body: unknown, he
     });
     return { status: response.status, body: parseObject(await response.text()) };
   } catch {
-    return { status: 0, body: null };
+    return { status: 0, body: null, failure: controller.signal.aborted ? 'timeout' : 'network' };
   } finally {
     clearTimeout(timer);
   }
@@ -43,6 +47,12 @@ export function field(value: unknown, name: string): any {
   const lower = name.toLowerCase();
   const key = Object.keys(record).find((candidate) => candidate.toLowerCase() === lower);
   return key === undefined ? undefined : record[key];
+}
+
+export function unavailable(response: Response): Unavailable {
+  return response.status === 0
+    ? { kind: 'temporarilyUnavailable', cause: response.failure ?? 'network' }
+    : { kind: 'temporarilyUnavailable', cause: 'server', status: response.status };
 }
 
 export function isUnavailable(status: number): boolean {

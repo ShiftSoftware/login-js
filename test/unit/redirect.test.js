@@ -51,8 +51,8 @@ test('a used or expired code is refused, and a down server keeps the verifier', 
   await auth.signInWithPage({});
   const url = 'http://app.test/Auth/Token?AuthCode=abc';
 
-  assert.deepEqual(await auth.handleRedirect(url), { kind: 'temporarilyUnavailable' });
-  assert.deepEqual(await auth.handleRedirect(url), { kind: 'refused', reason: 'invalidCode' });
+  assert.deepEqual(await auth.handleRedirect(url), { kind: 'temporarilyUnavailable', cause: 'network' });
+  assert.deepEqual(await auth.handleRedirect(url), { kind: 'refused', reason: 'invalidCode', serverMessage: 'Failed to genearate token' });
   assert.equal(auth.getUser(), null);
 });
 

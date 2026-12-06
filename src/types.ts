@@ -20,22 +20,30 @@ export interface User {
 
 export type Step = 'existingMfa' | 'passwordChange' | 'mfaRecovery' | 'mfaEnrollment' | 'emailVerification' | 'password' | 'providerConfirmation' | string;
 
+// Why the server could not be used: no answer ('network'), no answer in time ('timeout'), or an answer that was an
+// error or unreadable ('server', with its HTTP status).
+export type Unavailable = { kind: 'temporarilyUnavailable'; cause: 'network' | 'timeout' | 'server'; status?: number };
+
+// What the server said beyond its code, when it said anything: the message of a legacy route or v2's Error, and the
+// password rule a new password broke.
+export type Refused = { kind: 'refused'; reason: string; serverMessage?: string; passwordFailure?: string };
+
 export type SignInResult =
   | { kind: 'signedIn'; user: User }
   | { kind: 'mfaRequired' }
   | { kind: 'stepRequired'; step: Step }
-  | { kind: 'refused'; reason: string }
-  | { kind: 'temporarilyUnavailable' };
+  | Refused
+  | Unavailable;
 
 export type RedirectResult =
   | { kind: 'signedIn'; user: User; returnUrl: string }
-  | { kind: 'refused'; reason: string }
-  | { kind: 'temporarilyUnavailable' };
+  | Refused
+  | Unavailable;
 
 export type TokenResult =
   | { kind: 'tokenAvailable'; token: string; expiresAt: number }
   | { kind: 'signInRequired'; reason: string; step?: Step }
-  | { kind: 'temporarilyUnavailable'; retryAfter: number };
+  | (Unavailable & { retryAfter: number });
 
 export interface KeyValueStorage {
   getItem(key: string): string | null;

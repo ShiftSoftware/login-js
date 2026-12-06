@@ -71,11 +71,37 @@ test('refusals name the reason', async () => {
   }
 });
 
-test('a down or unreachable server is temporarilyUnavailable', async () => {
-  for (const answer of ['network', refused(8, 503), { status: 502, body: null }]) {
+test('refusals pass on what the server said', async () => {
+  const weak = { status: 400, body: { kind: 'refused', Code: 9, PasswordFailure: 0, Error: 'Password is too short.' } };
+  const { auth } = client({ [LOGIN]: [weak] });
+  assert.deepEqual(await auth.signIn({ username: 'jane', password: 'x' }), {
+    kind: 'refused',
+    reason: 'invalidNewPassword',
+    serverMessage: 'Password is too short.',
+    passwordFailure: 'tooShort'
+  });
+});
+
+test('a down or unreachable server is temporarilyUnavailable, with the cause', async () => {
+  const cases = [
+    ['network', { cause: 'network' }],
+    [refused(8, 503), { cause: 'server', status: 503 }],
+    [{ status: 502, body: null }, { cause: 'server', status: 502 }],
+    [refused(8, 200), { cause: 'server', status: 200 }]
+  ];
+  for (const [answer, why] of cases) {
     const { auth } = client({ [LOGIN]: [answer] });
-    assert.deepEqual(await auth.signIn({ username: 'jane', password: 'x' }), { kind: 'temporarilyUnavailable' });
+    assert.deepEqual(await auth.signIn({ username: 'jane', password: 'x' }), { kind: 'temporarilyUnavailable', ...why });
   }
+});
+
+test('a server that does not answer in 30 seconds is a timeout', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { auth, identity } = client({ [LOGIN]: ['hang'] });
+  const result = auth.signIn({ username: 'jane', password: 'x' });
+  while (identity.calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(30_000);
+  assert.deepEqual(await result, { kind: 'temporarilyUnavailable', cause: 'timeout' });
 });
 
 test('camelCase hosts work too', async () => {

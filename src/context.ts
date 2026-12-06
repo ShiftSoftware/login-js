@@ -1,5 +1,5 @@
 import type { createSessionStore } from './session-store.ts';
-import type { KeyValueStorage, Session, TokenResult } from './types.ts';
+import type { KeyValueStorage, Session, TokenResult, Unavailable } from './types.ts';
 import type { createUserState } from './user.ts';
 
 // The state one client shares between its parts. index.ts builds it.
@@ -22,6 +22,8 @@ export interface Context {
   refreshing: Promise<TokenResult> | null;
   failures: number;
   retryAt: number;
+  // Why the last refresh failed, for the calls that wait out the back-off without asking the server.
+  lastFailure: Unavailable;
   generation: number;
   startSession(session: Session): void;
   endSession(): void;

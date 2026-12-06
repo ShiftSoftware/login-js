@@ -43,6 +43,9 @@ export function fakeIdentity(routes) {
     let answer = queue.length > 1 ? queue.shift() : queue[0];
     if (typeof answer === 'function') answer = await answer(request);
     if (answer === 'network') throw new TypeError('Failed to fetch');
+    if (answer === 'hang') {
+      return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+    }
     return { status: answer.status, text: async () => JSON.stringify(answer.body) };
   };
   return { fetch, calls };

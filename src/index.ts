@@ -41,6 +41,7 @@ export function create(options: Options): LoginClient {
     refreshing: null,
     failures: 0,
     retryAt: 0,
+    lastFailure: { kind: 'temporarilyUnavailable', cause: 'network' },
     // Increased at sign-out, so a refresh that was running then cannot bring the session back.
     generation: 0,
     startSession(session) {

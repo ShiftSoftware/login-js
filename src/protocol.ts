@@ -1,5 +1,5 @@
 import { field } from './http.ts';
-import type { Session } from './types.ts';
+import type { Refused, Session } from './types.ts';
 
 // The order must match AuthenticationFailure and AuthenticationStep in ShiftIdentity.Core/Authentication/AuthOutcome.cs:
 // the server writes these enums as numbers.
@@ -10,6 +10,7 @@ const FAILURES = [
   'authorizationPending', 'slowDown', 'accessDenied', 'expiredToken', 'deviceSignInNotAllowed',
   'requiredPasswordChangeNotAllowed', 'accessNotCovered', 'passwordSignInDisabled', 'providerNotAllowedForAccount'
 ];
+const PASSWORD_FAILURES = ['tooShort', 'tooLong', 'invalidText', 'blocked', 'sameAsCurrent'];
 const STEPS = ['existingMfa', 'passwordChange', 'mfaRecovery', 'mfaEnrollment', 'emailVerification', 'password', 'providerConfirmation'];
 
 function enumName(names: string[], value: unknown): string {
@@ -20,6 +21,16 @@ function enumName(names: string[], value: unknown): string {
 
 export const failureName = (code: unknown): string => enumName(FAILURES, code);
 export const stepName = (step: unknown): string => enumName(STEPS, step);
+
+// A refusal with what the server said beyond its code: v2's Error and PasswordFailure, or a legacy route's Message.Body.
+export function refused(reason: string, body: unknown): Refused {
+  const result: Refused = { kind: 'refused', reason };
+  const message = field(body, 'error') ?? field(field(body, 'message'), 'body');
+  if (typeof message === 'string' && message) result.serverMessage = message;
+  const passwordFailure = field(body, 'passwordFailure');
+  if (passwordFailure !== undefined && passwordFailure !== null) result.passwordFailure = enumName(PASSWORD_FAILURES, passwordFailure);
+  return result;
+}
 
 export function tokenPayload(token: string): Record<string, any> | null {
   try {

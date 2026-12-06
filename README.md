@@ -49,11 +49,12 @@ They are skipped without it. Run them only against a local test database.
 
 TIQ Identity's Development settings register the app `loginjs-dev` with the address `http://localhost:5300`.
 
-1. Create a separate local database, so tests never touch another copy:
-   `dotnet ef database update --context DB --project ToyotaIdentity.Data --startup-project ToyotaIdentity.API --connection "Server=localhost\sqlexpress;Initial Catalog=IdentityLoginJs;Integrated Security=SSPI;TrustServerCertificate=True;"`
-2. Run the API on it: set `ConnectionStrings__SQLServer` to the same string and run `dotnet run --launch-profile http`
-   in `ToyotaIdentity.API`.
-3. Here: `npm install`, then `LOGINJS_SQL_DATABASE=IdentityLoginJs npm run test:identity` and `npm run test:browser`.
+1. Bring the local `Identity` database up to date:
+   `dotnet ef database update --context DB --project ToyotaIdentity.Data --startup-project ToyotaIdentity.API`
+2. Run the API: `dotnet run --launch-profile http` in `ToyotaIdentity.API`.
+3. Here: `npm install`, then `LOGINJS_SQL_DATABASE=Identity npm run test:identity` and `npm run test:browser`.
+
+The MFA, lockout and forced-password-change cases change SuperUser in that database and put it back afterwards.
 
 `npm run dev` serves the playground on `http://localhost:5300` to try each call by hand.
 
