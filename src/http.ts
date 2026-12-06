@@ -4,13 +4,9 @@ import type { Unavailable } from './types.ts';
 export interface Response {
   status: number;
   body: Record<string, unknown> | null;
-  // Set only for status 0: the request got no answer, or none in time.
   failure?: 'network' | 'timeout';
 }
 
-// Every request Login JS makes goes through postJson. A network failure, a CORS refusal or a timeout is
-// reported as status 0, so callers handle one shape and never a thrown error. Browsers do not say why a request
-// got no answer (CORS failures are hidden on purpose), so only a timeout can be told apart.
 export async function postJson(context: Context, path: string, body: unknown, headers?: Record<string, string>): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), context.timeoutMs);
@@ -38,8 +34,6 @@ function parseObject(text: string): Record<string, unknown> | null {
   }
 }
 
-// Framework hosts write PascalCase property names (Session, Code) and plain ASP.NET hosts write camelCase,
-// so properties are read in any letter case.
 export function field(value: unknown, name: string): any {
   if (!value || typeof value !== 'object') return undefined;
   const record = value as Record<string, unknown>;
