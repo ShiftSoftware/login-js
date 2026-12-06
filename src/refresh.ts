@@ -25,7 +25,9 @@ export function getToken(context: Context): Promise<TokenResult> {
   const left = session.accessExpiresAt - now;
   if (left >= context.skewMs) return Promise.resolve(tokenAvailable(session));
   if (session.refreshExpiresAt !== null && now >= session.refreshExpiresAt) {
-    return Promise.resolve(left > 0 ? tokenAvailable(session) : signInRequired('refreshTokenExpired'));
+    if (left > 0) return Promise.resolve(tokenAvailable(session));
+    context.endSession();
+    return Promise.resolve(signInRequired('refreshTokenExpired'));
   }
   if (now < context.retryAt) {
     return Promise.resolve(left > 0 ? tokenAvailable(session) : temporarilyUnavailable(context.retryAt - now));
@@ -41,8 +43,13 @@ export function getToken(context: Context): Promise<TokenResult> {
 async function refresh(context: Context, session: Session): Promise<TokenResult> {
   const generation = context.generation;
   const response = await postJson(context, REFRESH_ROUTES[session.source] ?? REFRESH_ROUTES.v2, { refreshToken: session.refreshToken });
-  // Signed out while the refresh was running: drop its answer.
-  if (generation !== context.generation) return signInRequired('signedOut');
+  // This tab or another one signed out, signed in or refreshed while the request ran. The answer belongs to a session
+  // that is gone, so it must not overwrite or clear what is stored now.
+  const current = context.store.read();
+  if (generation !== context.generation || current?.refreshToken !== session.refreshToken) {
+    context.user.update(current);
+    return current ? tokenAvailable(current) : signInRequired('signedOut');
+  }
 
   const answer = session.source === 'app' ? readLegacy(response) : readV2(response);
   const now = context.now();
