@@ -56,3 +56,27 @@ test('create checks its options', () => {
   assert.throws(() => create({}), TypeError);
   assert.throws(() => create({ identityUrl: 'https://x', appId: 5, storage: memoryStorage() }), TypeError);
 });
+
+test('storage edited by hand reads as signed out, never as an error', async () => {
+  const valid = { accessToken: 'a.e30.s', accessExpiresAt: 2e12, refreshToken: 'r', refreshExpiresAt: null, userData: null, source: 'v2' };
+  for (const stored of ['123', '"text"', 'null', '[]', '{not json', '{}', JSON.stringify({ ...valid, accessToken: 5 }),
+    JSON.stringify({ ...valid, accessExpiresAt: 'later' }), JSON.stringify({ ...valid, source: 'other' }), JSON.stringify({ ...valid, refreshToken: '' })]) {
+    const storage = memoryStorage();
+    storage.setItem('loginjs.session', stored);
+    const auth = create({ identityUrl: 'https://identity.test', storage, fetch: async () => { throw new Error('no calls'); } });
+    assert.equal(auth.getUser(), null, stored);
+    assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'noSession' }, stored);
+  }
+});
+
+test('user details edited into the wrong shape give empty values', () => {
+  const storage = memoryStorage();
+  storage.setItem('loginjs.session', JSON.stringify({
+    accessToken: 'a.e30.s', accessExpiresAt: 2e12, refreshToken: 'r', refreshExpiresAt: null, source: 'v2',
+    userData: { ID: { x: 1 }, Username: 42, FullName: ['x'], Emails: 123, Phones: 'x', CompanyType: 'big' }
+  }));
+  const auth = create({ identityUrl: 'https://identity.test', storage });
+  assert.deepEqual(auth.getUser(), {
+    id: '', username: '', fullName: '', emails: [{ email: '', isVerified: false }], phones: [{ phone: '', isVerified: false }], companyType: null, accessTrees: []
+  });
+});

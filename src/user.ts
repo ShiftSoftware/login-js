@@ -1,4 +1,5 @@
 import { field } from './http.ts';
+import { tokenPayload } from './protocol.ts';
 import type { Session, User } from './types.ts';
 
 const ACCESS_TREE_CLAIM = 'ShiftSoftware/TypeAuth/Claims/AccessTree';
@@ -8,34 +9,22 @@ const ACCESS_TREE_CLAIM = 'ShiftSoftware/TypeAuth/Claims/AccessTree';
 export function userFromSession(session: Session | null): User | null {
   if (!session) return null;
   const data = session.userData;
-  const emails: unknown[] = field(data, 'emails') ?? [];
-  const phones: unknown[] = field(data, 'phones') ?? [];
+  const id = field(data, 'id');
+  const companyType = field(data, 'companyType');
+  // Each field is read by type, so stored data edited into the wrong shape gives empty values instead of an error.
   return {
-    id: String(field(data, 'id') ?? ''),
-    username: field(data, 'username') ?? '',
-    fullName: field(data, 'fullName') ?? '',
-    emails: emails.map((item) => ({ email: field(item, 'email'), isVerified: !!field(item, 'isVerified') })),
-    phones: phones.map((item) => ({ phone: field(item, 'phone'), isVerified: !!field(item, 'isVerified') })),
-    companyType: field(data, 'companyType') ?? null,
-    accessTrees: accessTrees(session.accessToken)
+    id: typeof id === 'string' || typeof id === 'number' ? String(id) : '',
+    username: text(field(data, 'username')),
+    fullName: text(field(data, 'fullName')),
+    emails: list(field(data, 'emails')).map((item) => ({ email: text(field(item, 'email')), isVerified: field(item, 'isVerified') === true })),
+    phones: list(field(data, 'phones')).map((item) => ({ phone: text(field(item, 'phone')), isVerified: field(item, 'isVerified') === true })),
+    companyType: typeof companyType === 'number' ? companyType : null,
+    accessTrees: list(tokenPayload(session.accessToken)?.[ACCESS_TREE_CLAIM] ?? []).filter((tree) => typeof tree === 'string')
   };
 }
 
-function accessTrees(accessToken: string): string[] {
-  const claim = tokenPayload(accessToken)?.[ACCESS_TREE_CLAIM];
-  if (claim === undefined) return [];
-  return Array.isArray(claim) ? claim : [claim];
-}
-
-function tokenPayload(token: string): Record<string, any> | null {
-  try {
-    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    const bytes = Uint8Array.from(atob(part), (char) => char.charCodeAt(0));
-    return JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    return null;
-  }
-}
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]);
 
 // Holds the current user and tells listeners when it changes. A refresh that returns the same user is not a change.
 export function createUserState(initialSession: Session | null) {

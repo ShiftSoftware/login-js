@@ -63,6 +63,14 @@ TIQ Identity's Development settings register the app `loginjs-dev` with the addr
 - There is no sign-out route, so `signOut()` clears this device only and `signOut({ everywhere: true })` throws.
 - Microsoft and Google sign-in work through the page flow only.
 
+## Security
+
+Everything in the browser can be read and edited by its user, including `localStorage`. Login JS uses a stored
+session only when it has the exact shape it wrote; anything else reads as signed out, and user details in the wrong
+shape read as empty values. A hand-edited but well-formed value (another name, a later expiry) changes only what this
+page shows: the server checks the token's signature on every request and refuses a forged one. Use the user and its
+access trees to show and hide UI, never as a security decision.
+
 ## License
 
 Copyright 2026 Shift Software Company for General Trading and Information Technology Ltd. Licensed under the [Apache License, Version 2.0](LICENSE).
