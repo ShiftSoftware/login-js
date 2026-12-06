@@ -2,13 +2,66 @@
 
 Sign-in for ShiftIdentity from any JavaScript app: read the signed-in user, sign in (headless or through Identity's
 login page), sign out, listen for user changes, and get a fresh access token. It will ship on npm
-(`@shiftsoftware/login-js`) and as a `<script>` file from a CDN.
+(`@shiftsoftware/login-js`) and from a CDN. The API is documented in `docs/index.html`; open it in a browser.
 
-**Status: mock.** Every function returns fixed sample data and calls no server. The API is a proposal.
+TypeScript, built to ES modules with type declarations (`npm run build` writes `dist/`). No runtime dependencies.
 
-- `src/login.js`: the library, plain ES5 (works as a `<script>` that sets `window.LoginJS`, as CommonJS, or as AMD).
-- `docs/index.html`: the API documentation. Open it in a browser.
-- `npm test`: checks that the library has exactly the documented functions (Node 18 or later).
+```js
+import LoginJS from '@shiftsoftware/login-js';
+
+const auth = LoginJS.create({ identityUrl: 'https://identity.example.com', appId: 'my-app' });
+auth.onUserChange((user) => render(user));
+await auth.signIn({ username, password });
+```
+
+## Source
+
+One file per job:
+
+| File | Does |
+|---|---|
+| `src/index.ts` | `create()`: builds a client and wires the parts below. |
+| `src/login.ts` | `signIn` and `completeMfa` (headless, `v2/login` and `v2/login/mfa`). |
+| `src/redirect.ts` | `signInWithPage` and `handleRedirect` (Identity's AuthCode page and the code exchange). |
+| `src/refresh.ts` | `getToken`: one refresh at a time, back-off, sign-out on refusal. |
+| `src/logout.ts` | `signOut`. |
+| `src/user.ts` | The user from the session, and `onUserChange`. |
+| `src/session-store.ts` | The session in `localStorage`, and changes from other tabs. |
+| `src/pkce.ts` | Verifiers and challenges. |
+| `src/protocol.ts` | ShiftIdentity's enums and its token shape. |
+| `src/http.ts` | `fetch` with a timeout; failures become status 0. |
+| `src/types.ts`, `src/context.ts` | The public types, and the state a client's parts share. |
+
+## Tests
+
+| Command | Runs against |
+|---|---|
+| `npm test` | Type check, then unit tests with a fake server. Node 22.18 or later runs the `.ts` sources directly. |
+| `npm run test:identity` | A running ShiftIdentity host (default `http://localhost:5105`, user `SuperUser` / `1`). |
+| `npm run test:browser` | The same host from real Edge, through the playground on `http://localhost:5300`. Builds first. |
+
+`test:identity` and `test:browser` read `LOGINJS_IDENTITY_URL`, `LOGINJS_USERNAME`, `LOGINJS_PASSWORD` and
+`LOGINJS_APP_ID` (default `loginjs-dev`). The forced-password-change and lockout cases also need
+`LOGINJS_SQL_DATABASE`, the host's local SQL Express database, because they set and reset flags on the user there.
+They are skipped without it. Run them only against a local test database.
+
+### Against TIQ Identity
+
+TIQ Identity's Development settings register the app `loginjs-dev` with the address `http://localhost:5300`.
+
+1. Create a separate local database, so tests never touch another copy:
+   `dotnet ef database update --context DB --project ToyotaIdentity.Data --startup-project ToyotaIdentity.API --connection "Server=localhost\sqlexpress;Initial Catalog=IdentityLoginJs;Integrated Security=SSPI;TrustServerCertificate=True;"`
+2. Run the API on it: set `ConnectionStrings__SQLServer` to the same string and run `dotnet run --launch-profile http`
+   in `ToyotaIdentity.API`.
+3. Here: `npm install`, then `LOGINJS_SQL_DATABASE=IdentityLoginJs npm run test:identity` and `npm run test:browser`.
+
+`npm run dev` serves the playground on `http://localhost:5300` to try each call by hand.
+
+## Limits of the current server
+
+- Sessions from the page flow renew through the legacy `api/Auth/Refresh`, because `v2/refresh` refuses them.
+- There is no sign-out route, so `signOut()` clears this device only and `signOut({ everywhere: true })` throws.
+- Microsoft and Google sign-in work through the page flow only.
 
 ## License
 
