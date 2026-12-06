@@ -1,0 +1,64 @@
+import { create } from '../../src/index.ts';
+
+export const IDENTITY = 'https://identity.test';
+
+export function memoryStorage() {
+  const items = new Map();
+  return {
+    getItem: (key) => (items.has(key) ? items.get(key) : null),
+    setItem: (key, value) => items.set(key, String(value)),
+    removeItem: (key) => items.delete(key),
+    items
+  };
+}
+
+export function jwt(payload) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return encode({ alg: 'none' }) + '.' + encode(payload) + '.sig';
+}
+
+// A TokenDTO as a framework host writes it: PascalCase, numeric enums.
+export function tokenDto({ access = jwt({ sub: '1' }), refresh = 'refresh-1', lifetime = 900, username = 'jane' } = {}) {
+  return {
+    Token: access,
+    TokenLifeTimeInSeconds: lifetime,
+    RefreshToken: refresh,
+    RefreshTokenLifeTimeInSeconds: 2592000,
+    Flow: 0,
+    UserData: { ID: 'u1', Username: username, FullName: 'Jane Doe', Emails: [{ Email: 'jane@example.com', IsVerified: false }], Phones: null }
+  };
+}
+
+// A fake Identity: each route answers from a queue of { status, body } or functions of the request.
+export function fakeIdentity(routes) {
+  const calls = [];
+  const fetch = async (url, init) => {
+    const path = url.slice(IDENTITY.length);
+    const request = { path, headers: init.headers, body: JSON.parse(init.body) };
+    calls.push(request);
+    const queue = routes[path];
+    if (!queue || queue.length === 0) throw new Error('No answer queued for ' + path);
+    let answer = queue.length > 1 ? queue.shift() : queue[0];
+    if (typeof answer === 'function') answer = await answer(request);
+    if (answer === 'network') throw new TypeError('Failed to fetch');
+    return { status: answer.status, text: async () => JSON.stringify(answer.body) };
+  };
+  return { fetch, calls };
+}
+
+export function clock(start = 1_000_000) {
+  const state = { now: start };
+  return { now: () => state.now, advance: (ms) => { state.now += ms; } };
+}
+
+export function client(routes, options = {}) {
+  const identity = fakeIdentity(routes);
+  const time = clock();
+  const storage = options.storage ?? memoryStorage();
+  const auth = create({ identityUrl: IDENTITY, appId: 'demo-app', storage, fetch: identity.fetch, now: time.now, ...options });
+  return { auth, identity, time, storage };
+}
+
+export const session = (body = tokenDto()) => ({ status: 200, body: { kind: 'session', Session: body } });
+export const refused = (code, status = 400) => ({ status, body: { kind: 'refused', Code: code, PasswordFailure: null } });
+export const challenge = (step, handle = null) => ({ status: 200, body: { kind: 'challenge', Challenge: { Step: step, Handle: handle, Purpose: 1 } } });
