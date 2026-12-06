@@ -12,9 +12,11 @@ export function memoryStorage() {
   };
 }
 
+// An access token with the claims a v2 session must have; tests add or override claims.
 export function jwt(payload) {
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  return encode({ alg: 'none' }) + '.' + encode(payload) + '.sig';
+  const claims = { shift_schema: '2', shift_purpose: 'access', exp: 4_000_000_000, ...payload };
+  return encode({ alg: 'none' }) + '.' + encode(claims) + '.sig';
 }
 
 // A TokenDTO as a framework host writes it: PascalCase, numeric enums.

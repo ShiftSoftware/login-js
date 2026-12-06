@@ -6,6 +6,7 @@ import type { SignInResult } from './types.ts';
 
 const LOGIN = '/api/identity/v2/login';
 const LOGIN_MFA = '/api/identity/v2/login/mfa';
+const CANCEL = '/api/identity/v2/operations/cancel';
 
 // Headless sign-in. The verifier proves on the MFA step that it is the same device that sent the password.
 export async function signIn(context: Context, credentials: { username: string; password: string }): Promise<SignInResult> {
@@ -13,7 +14,7 @@ export async function signIn(context: Context, credentials: { username: string; 
   if (typeof username !== 'string' || typeof password !== 'string') {
     throw new TypeError('LoginJS: signIn needs { username, password } as strings.');
   }
-  context.pendingMfa = null;
+  cancelPendingMfa(context);
   const verifier = createVerifier();
   const response = await postJson(context, LOGIN, { username, password, codeChallenge: await sha256Challenge(verifier) });
   return interpret(context, response, verifier);
@@ -28,13 +29,23 @@ export async function completeMfa(context: Context, code: string): Promise<SignI
   return interpret(context, response, pending.verifier);
 }
 
+// An MFA step left unfinished is cancelled on the server too, as the Blazor client does, so its handle stops working.
+export function cancelPendingMfa(context: Context): void {
+  const pending = context.pendingMfa;
+  context.pendingMfa = null;
+  if (pending) void postJson(context, CANCEL, { codeVerifier: pending.verifier }, { Authorization: 'Operation ' + pending.handle });
+}
+
 function interpret(context: Context, response: Response, verifier: string): SignInResult {
   if (isUnavailable(response.status)) return { kind: 'temporarilyUnavailable' };
   const kind = field(response.body, 'kind');
 
   if (kind === 'session') {
     const session = sessionFromToken(field(response.body, 'session'), context.now(), 'v2');
-    if (!session) return { kind: 'temporarilyUnavailable' };
+    if (!session) {
+      context.pendingMfa = null;
+      return { kind: 'refused', reason: 'invalidGrant' };
+    }
     context.pendingMfa = null;
     context.startSession(session);
     return { kind: 'signedIn', user: context.user.get()! };

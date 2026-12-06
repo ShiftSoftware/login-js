@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { challenge, client, refused, session } from './helpers.js';
+import { challenge, client, jwt, refused, session } from './helpers.js';
 
 const LOGIN = '/api/identity/v2/login';
 const MFA = '/api/identity/v2/login/mfa';
@@ -30,6 +30,19 @@ test('signIn with MFA keeps the handle and proves the same verifier', async () =
   assert.equal(wrong.body.codeVerifier, right.body.codeVerifier);
   const expected = createHash('sha256').update(right.body.codeVerifier).digest('base64url');
   assert.equal(login.body.codeChallenge, expected);
+});
+
+test('an unfinished MFA step is cancelled on the server', async () => {
+  const CANCEL = '/api/identity/v2/operations/cancel';
+  const { auth, identity } = client({ [LOGIN]: [challenge(0, 'h1'), challenge(0, 'h2')], [CANCEL]: [{ status: 200, body: { kind: 'cancelled' } }] });
+  await auth.signIn({ username: 'jane', password: 'secret' });
+  await auth.signIn({ username: 'jane', password: 'secret' });
+  await auth.signOut();
+
+  const cancels = identity.calls.filter((call) => call.path === CANCEL);
+  assert.deepEqual(cancels.map((call) => call.headers.Authorization), ['Operation h1', 'Operation h2']);
+  assert.equal(createHash('sha256').update(cancels[0].body.codeVerifier).digest('base64url'), identity.calls[0].body.codeChallenge);
+  assert.deepEqual(await auth.completeMfa('1'), { kind: 'refused', reason: 'noPendingSignIn' });
 });
 
 test('completeMfa without a pending sign-in is refused', async () => {
@@ -66,7 +79,7 @@ test('a down or unreachable server is temporarilyUnavailable', async () => {
 });
 
 test('camelCase hosts work too', async () => {
-  const camel = { kind: 'session', session: { token: 'a.e30.s', tokenLifeTimeInSeconds: 60, refreshToken: 'r', flow: 0, userData: { username: 'kim' } } };
+  const camel = { kind: 'session', session: { token: jwt({}), tokenLifeTimeInSeconds: 60, refreshToken: 'r', flow: 0, userData: { username: 'kim' } } };
   const { auth } = client({ [LOGIN]: [{ status: 200, body: camel }] });
   assert.equal((await auth.signIn({ username: 'kim', password: 'x' })).user.username, 'kim');
 });
