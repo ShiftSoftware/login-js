@@ -66,7 +66,7 @@ export function create(options: Options): LoginClient {
     signInWithPage: (pageOptions) => signInWithPage(context, pageOptions),
     handleRedirect: (url) => handleRedirect(context, url),
     getToken: () => getToken(context),
-    signOut: (signOutOptions) => signOut(context, signOutOptions)
+    signOut: () => signOut(context)
   };
 }
 

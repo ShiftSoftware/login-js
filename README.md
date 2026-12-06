@@ -61,7 +61,7 @@ The MFA, lockout and forced-password-change cases change SuperUser in that datab
 ## Limits of the current server
 
 - Sessions from the page flow renew through the legacy `api/Auth/Refresh`, because `v2/refresh` refuses them.
-- There is no sign-out route, so `signOut()` clears this device only and `signOut({ everywhere: true })` throws.
+- There is no sign-out route, so `signOut()` clears this device only.
 - Microsoft and Google sign-in work through the page flow only.
 
 ## Security

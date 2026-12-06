@@ -65,5 +65,5 @@ export interface LoginClient {
   signInWithPage(options?: { returnUrl?: string }): Promise<void>;
   handleRedirect(url?: string): Promise<RedirectResult>;
   getToken(): Promise<TokenResult>;
-  signOut(options?: { everywhere?: boolean }): Promise<void>;
+  signOut(): Promise<void>;
 }

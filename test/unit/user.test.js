@@ -41,10 +41,9 @@ test('listeners hear sign-in and sign-out, not a refresh of the same user', asyn
   assert.deepEqual(seen, ['jane', null]);
 });
 
-test('signOut clears this device; everywhere is not available yet', async () => {
+test('signOut clears this device', async () => {
   const { auth, storage } = client({ [LOGIN]: [session()] });
   await auth.signIn({ username: 'jane', password: 'x' });
-  await assert.rejects(auth.signOut({ everywhere: true }), /does not have yet/);
   assert.notEqual(auth.getUser(), null);
 
   await auth.signOut();
