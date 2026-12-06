@@ -1,0 +1,52 @@
+import type { Context } from './context.ts';
+import { field, isUnavailable, postJson } from './http.ts';
+import { createGuidVerifier, sha512HexChallenge } from './pkce.ts';
+import { sessionFromToken } from './protocol.ts';
+import type { RedirectResult } from './types.ts';
+
+const AUTH_CODE_PAGE = '/Identity/Auth/AuthCode';
+const EXCHANGE = '/api/Auth/TokenWithAppIdOnly';
+
+// Sign-in through Identity's page. Identity sends the browser back to <the app's RedirectUri>/Auth/Token with
+// ?AuthCode=...&ReturnUrl=..., so the app serves its callback page at that path.
+export async function signInWithPage(context: Context, options?: { returnUrl?: string }): Promise<void> {
+  const returnUrl = options?.returnUrl ?? '/';
+  // Identity accepts only a path in the app, never another site.
+  if (typeof returnUrl !== 'string' || !returnUrl.startsWith('/') || returnUrl.startsWith('//') || returnUrl.includes('\\')) {
+    throw new TypeError('LoginJS: returnUrl must be a path in your app, such as "/orders".');
+  }
+  const appId = requireAppId(context);
+  const verifier = createGuidVerifier();
+  context.storage.setItem(context.redirectKey, verifier);
+  const query = new URLSearchParams({
+    AppId: appId,
+    CodeChallenge: await sha512HexChallenge(verifier),
+    ReturnUrl: returnUrl.slice(1)
+  });
+  context.navigate(context.pageUrl + AUTH_CODE_PAGE + '?' + query);
+}
+
+export async function handleRedirect(context: Context, url?: string): Promise<RedirectResult> {
+  const appId = requireAppId(context);
+  const address = new URL(url ?? globalThis.location.href);
+  const code = address.searchParams.get('AuthCode');
+  const verifier = context.storage.getItem(context.redirectKey);
+  if (!code) return { kind: 'refused', reason: 'noCode' };
+  if (!verifier) return { kind: 'refused', reason: 'noPendingSignIn' };
+
+  const response = await postJson(context, EXCHANGE, { AuthCode: code, AppId: appId, CodeVerifier: verifier });
+  if (isUnavailable(response.status)) return { kind: 'temporarilyUnavailable' };
+  // The code works once, so the verifier is useless after a definite answer.
+  context.storage.removeItem(context.redirectKey);
+  const session = response.status === 200 ? sessionFromToken(field(response.body, 'entity'), context.now(), 'app') : null;
+  if (!session) return { kind: 'refused', reason: 'invalidCode' };
+
+  context.startSession(session);
+  const returnUrl = '/' + (address.searchParams.get('ReturnUrl') ?? '').replace(/^\/+/, '');
+  return { kind: 'signedIn', user: context.user.get()!, returnUrl };
+}
+
+function requireAppId(context: Context): string {
+  if (!context.appId) throw new TypeError('LoginJS: sign-in through the page needs appId in create().');
+  return context.appId;
+}
