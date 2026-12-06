@@ -18,11 +18,11 @@ auth.onUserChange((user) => render(user));
 await auth.signIn({ username, password });
 ```
 
-Without a bundler, import it from jsDelivr, pinned to a version:
+Without a bundler, import it from jsDelivr. `@latest` always serves the newest release, so pages need no bump:
 
 ```html
 <script type="module">
-  import LoginJS from 'https://cdn.jsdelivr.net/npm/shift-login-js@0.1.0/dist/index.js';
+  import LoginJS from 'https://cdn.jsdelivr.net/npm/shift-login-js@latest/dist/index.js';
 </script>
 ```
 
@@ -33,7 +33,12 @@ One file per job:
 | File | Does |
 |---|---|
 | `src/index.ts` | `create()`: builds a client and wires the parts below. |
-| `src/login.ts` | `signIn` and `completeMfa` (headless, `v2/login` and `v2/login/mfa`). |
+| `src/login.ts` | `signIn`, `completeMfa` and the steps a sign-in can ask for: password change, authenticator setup and recovery (`v2/login`, `v2/login/mfa`, `v2/password-change/*`, `v2/mfa/*`). |
+| `src/providers.ts` | `getProviders`, `signInWithProvider` and `handleProviderReturn` (Microsoft and Google). |
+| `src/account.ts` | Password reset and email verification: the emails, and the pages their links open. |
+| `src/device.ts` | `readDevice`, `approveDevice`, `denyDevice` (signing in a TV or kiosk with a code). |
+| `src/app-code.ts` | `createAppCode`: the code Identity's sign-in page hands back to an app. |
+| `src/token-dto-store.ts` | `tokenDtoStore`: keeps the session where ShiftIdentity's Blazor apps read it. |
 | `src/redirect.ts` | `signInWithPage` and `handleRedirect` (Identity's AuthCode page and the code exchange). |
 | `src/refresh.ts` | `getToken`: one refresh at a time, back-off, sign-out on refusal. |
 | `src/logout.ts` | `signOut`. |
