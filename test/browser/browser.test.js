@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { server } from '../../playground/server.js';
 
-// Real Edge, the playground on :5300 and Identity on another origin, so CORS, localStorage, the storage event and
-// Identity's own login page are all the real thing. Set LOGINJS_BROWSER=chrome to use Chrome instead.
 const IDENTITY_URL = process.env.LOGINJS_IDENTITY_URL ?? 'http://localhost:5105';
 const USERNAME = process.env.LOGINJS_USERNAME ?? 'SuperUser';
 const PASSWORD = process.env.LOGINJS_PASSWORD ?? '1';
@@ -75,7 +73,6 @@ test('sign-in through Identity\'s page comes back signed in', async () => {
   await page.locator('input[type=password]').first().fill(PASSWORD);
   await page.locator('button[type=submit]').first().click();
 
-  // The app consent page asks once whether this app may use the account.
   const allow = page.getByRole('button', { name: /allow/i });
   const back = page.waitForURL(/localhost:5300\/signed-in/, { timeout: 30000 });
   await Promise.race([back, allow.click({ timeout: 30000 }).catch(() => {})]);

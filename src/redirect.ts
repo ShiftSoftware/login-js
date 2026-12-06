@@ -7,11 +7,8 @@ import type { RedirectResult } from './types.ts';
 const AUTH_CODE_PAGE = '/Identity/Auth/AuthCode';
 const EXCHANGE = '/api/Auth/TokenWithAppIdOnly';
 
-// Sign-in through Identity's page. Identity sends the browser back to <the app's RedirectUri>/Auth/Token with
-// ?AuthCode=...&ReturnUrl=..., so the app serves its callback page at that path.
 export async function signInWithPage(context: Context, options?: { returnUrl?: string }): Promise<void> {
   const returnUrl = options?.returnUrl ?? '/';
-  // Identity accepts only a path in the app, never another site.
   if (typeof returnUrl !== 'string' || !returnUrl.startsWith('/') || returnUrl.startsWith('//') || returnUrl.includes('\\')) {
     throw new TypeError('LoginJS: returnUrl must be a path in your app, such as "/orders".');
   }
@@ -36,7 +33,6 @@ export async function handleRedirect(context: Context, url?: string): Promise<Re
 
   const response = await postJson(context, EXCHANGE, { AuthCode: code, AppId: appId, CodeVerifier: verifier });
   if (isUnavailable(response.status)) return unavailable(response);
-  // The code works once, so the verifier is useless after a definite answer.
   context.storage.removeItem(context.redirectKey);
   const session = response.status === 200 ? sessionFromToken(field(response.body, 'entity'), context.now(), 'app') : null;
   if (!session) return refused('invalidCode', response.body);

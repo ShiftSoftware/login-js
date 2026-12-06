@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { APP_ID, USERNAME, api, identityToken, liveClient } from './helpers.js';
 
-// The browser half (Identity's page and its Allow button) is in test/browser. This drives the same server calls:
-// Login JS starts the sign-in, a signed-in Identity session creates the code, and Login JS exchanges it.
 async function codeFor(auth, storage, returnUrl) {
   let page;
   await liveClient({ storage, navigate: (url) => { page = new URL(url); } }).auth.signInWithPage({ returnUrl });

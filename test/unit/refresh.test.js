@@ -51,7 +51,6 @@ test('an owed step keeps the session, like the Blazor client', async () => {
   const seen = [];
   auth.onUserChange((user) => seen.push(user));
   time.advance(870_000);
-  // 30 seconds of access are left, so the current token is still handed out.
   assert.equal((await auth.getToken()).kind, 'tokenAvailable');
 
   time.advance(60_000);
@@ -60,7 +59,6 @@ test('an owed step keeps the session, like the Blazor client', async () => {
   assert.notEqual(storage.getItem('loginjs.session'), null);
   assert.deepEqual(seen, []);
 
-  // Once the step is done, the next call renews as usual.
   assert.equal((await auth.getToken()).kind, 'tokenAvailable');
   assert.equal(identity.calls.filter((c) => c.path === REFRESH).length, 3);
 });
@@ -68,7 +66,6 @@ test('an owed step keeps the session, like the Blazor client', async () => {
 test('an unreachable server keeps the session and backs off', async () => {
   const { auth, identity, time } = await signedIn({ [REFRESH]: ['network', 'network', session()] });
   time.advance(870_000);
-  // 30 seconds of access are left, so the old token is still handed out.
   assert.equal((await auth.getToken()).kind, 'tokenAvailable');
 
   time.advance(40_000);

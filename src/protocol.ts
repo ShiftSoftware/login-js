@@ -1,8 +1,6 @@
 import { field } from './http.ts';
 import type { Refused, Session } from './types.ts';
 
-// The order must match AuthenticationFailure and AuthenticationStep in ShiftIdentity.Core/Authentication/AuthOutcome.cs:
-// the server writes these enums as numbers.
 const FAILURES = [
   'invalidRequest', 'invalidProof', 'invalidGrant', 'staleOperation', 'expired', 'attemptsExhausted',
   'accountUnavailable', 'clientDenied', 'unavailable', 'invalidNewPassword', 'duplicateIdentifier',
@@ -22,7 +20,6 @@ function enumName(names: string[], value: unknown): string {
 export const failureName = (code: unknown): string => enumName(FAILURES, code);
 export const stepName = (step: unknown): string => enumName(STEPS, step);
 
-// A refusal with what the server said beyond its code: v2's Error and PasswordFailure, or a legacy route's Message.Body.
 export function refused(reason: string, body: unknown): Refused {
   const result: Refused = { kind: 'refused', reason };
   const message = field(body, 'error') ?? field(field(body, 'message'), 'body');
@@ -42,16 +39,11 @@ export function tokenPayload(token: string): Record<string, any> | null {
   }
 }
 
-// The structural check the Blazor client makes on v2 sessions (IsSession in AuthenticationFlow.cs); the API verifies
-// the signature. Blazor also compares exp with the device clock; that is left out so a device whose clock runs fast
-// can still sign in. Legacy app sessions are not checked, as in Blazor's legacy transport.
 function isV2AccessToken(token: string, lifetime: number): boolean {
   const claims = tokenPayload(token);
   return lifetime <= 900 && claims?.shift_schema === '2' && claims?.shift_purpose === 'access';
 }
 
-// Turns a TokenDTO into the stored session. Expiry times come from the lifetimes and this device's clock, not from
-// the token's exp claim, so a device clock that is off by a constant amount does not change when Login JS refreshes.
 export function sessionFromToken(token: unknown, receivedAt: number, source: Session['source']): Session | null {
   const accessToken = field(token, 'token');
   const refreshToken = field(token, 'refreshToken');
@@ -60,7 +52,6 @@ export function sessionFromToken(token: unknown, receivedAt: number, source: Ses
   const flow = field(token, 'flow');
   if (typeof accessToken !== 'string' || !accessToken || typeof refreshToken !== 'string' || !refreshToken) return null;
   if (typeof accessLifetime !== 'number' || accessLifetime <= 0) return null;
-  // Only Flow None (0) is an ordinary session; other flows are one-purpose tokens.
   if (flow !== undefined && flow !== null && flow !== 0 && String(flow).toLowerCase() !== 'none') return null;
   if (source === 'v2' && !isV2AccessToken(accessToken, accessLifetime)) return null;
   return {

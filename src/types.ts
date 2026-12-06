@@ -4,7 +4,6 @@ export interface Session {
   refreshToken: string;
   refreshExpiresAt: number | null;
   userData: unknown;
-  // Which route renews it: "v2" sessions use v2/refresh, "app" sessions use api/Auth/Refresh.
   source: 'v2' | 'app';
 }
 
@@ -20,12 +19,8 @@ export interface User {
 
 export type Step = 'existingMfa' | 'passwordChange' | 'mfaRecovery' | 'mfaEnrollment' | 'emailVerification' | 'password' | 'providerConfirmation' | string;
 
-// Why the server could not be used: no answer ('network'), no answer in time ('timeout'), or an answer that was an
-// error or unreadable ('server', with its HTTP status).
 export type Unavailable = { kind: 'temporarilyUnavailable'; cause: 'network' | 'timeout' | 'server'; status?: number };
 
-// What the server said beyond its code, when it said anything: the message of a legacy route or v2's Error, and the
-// password rule a new password broke.
 export type Refused = { kind: 'refused'; reason: string; serverMessage?: string; passwordFailure?: string };
 
 export type SignInResult =

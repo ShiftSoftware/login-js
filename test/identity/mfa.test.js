@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PASSWORD, USERNAME, api, identityToken, liveClient, nextTotp, pkcePair } from './helpers.js';
 
-// Enrols the test user in MFA through the account routes, signs in with Login JS, and turns MFA off again.
 test('MFA: mfaRequired, a wrong code is retryable, the right code signs in', { timeout: 180000 }, async () => {
   const { token } = await identityToken();
   const { verifier, challenge } = pkcePair();
@@ -26,7 +25,6 @@ test('MFA: mfaRequired, a wrong code is retryable, the right code signs in', { t
     assert.equal(result.user.username, USERNAME);
     assert.equal((await auth.getToken()).kind, 'tokenAvailable');
   } finally {
-    // Each accepted code must come from a newer 30-second step than the last one.
     const signedIn = await auth.getToken();
     let current = signedIn.token;
     if (signedIn.kind !== 'tokenAvailable') ({ token: current, code: used } = await identityTokenWithMfa(secret, used));

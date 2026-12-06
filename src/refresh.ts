@@ -3,11 +3,8 @@ import { type Response, field, isUnavailable, postJson, unavailable } from './ht
 import { failureName, sessionFromToken, stepName } from './protocol.ts';
 import type { Session, TokenResult, Unavailable } from './types.ts';
 
-// shortcut: v2/refresh refuses sessions from the app-code exchange (they belong to the app, not to Identity), so
-// those renew through the legacy api/Auth/Refresh. Move them to v2 when ShiftIdentity's v2/refresh accepts them.
 const REFRESH_ROUTES = { v2: '/api/identity/v2/refresh', app: '/api/Auth/Refresh' };
 
-// Refusals that mean "try again later". Every other refusal means the session cannot be renewed.
 const TRANSIENT = new Set(['unavailable', 'attemptsExhausted']);
 
 type RefreshAnswer =
@@ -17,7 +14,6 @@ type RefreshAnswer =
   | { kind: 'unavailable' };
 
 export function getToken(context: Context): Promise<TokenResult> {
-  // Callers that arrive during a refresh share it, so only one request is ever in flight.
   if (context.refreshing) return context.refreshing;
   const session = context.store.read();
   if (!session) return Promise.resolve(signInRequired('noSession'));
@@ -44,8 +40,6 @@ export function getToken(context: Context): Promise<TokenResult> {
 async function refresh(context: Context, session: Session): Promise<TokenResult> {
   const generation = context.generation;
   const response = await postJson(context, REFRESH_ROUTES[session.source] ?? REFRESH_ROUTES.v2, { refreshToken: session.refreshToken });
-  // This tab or another one signed out, signed in or refreshed while the request ran. The answer belongs to a session
-  // that is gone, so it must not overwrite or clear what is stored now.
   const current = context.store.read();
   if (generation !== context.generation || current?.refreshToken !== session.refreshToken) {
     context.user.update(current);
@@ -67,8 +61,6 @@ async function refresh(context: Context, session: Session): Promise<TokenResult>
     context.endSession();
     return signInRequired(answer.reason);
   }
-  // Kept like the Blazor client: the session stays stored and its access token is used while it lasts, and each
-  // later call asks again, so the session carries on once the step is done (for example the password is changed).
   if (answer.kind === 'stepOwed') {
     return session.accessExpiresAt - now > 0 ? tokenAvailable(session) : signInRequired('challenge', answer.step);
   }
@@ -89,12 +81,10 @@ function readV2(response: Response): RefreshAnswer {
     const reason = failureName(field(response.body, 'code'));
     return TRANSIENT.has(reason) ? { kind: 'unavailable' } : { kind: 'refused', reason };
   }
-  // A step is now owed, for example an administrator forced a password change.
   if (kind === 'challenge') return { kind: 'stepOwed', step: stepName(field(field(response.body, 'challenge'), 'step')) };
   return { kind: 'unavailable' };
 }
 
-// The legacy route answers { Entity: TokenDTO } or 400 with a message.
 function readLegacy(response: Response): RefreshAnswer {
   if (isUnavailable(response.status)) return { kind: 'unavailable' };
   if (response.status === 200) return { kind: 'session', token: field(response.body, 'entity') };

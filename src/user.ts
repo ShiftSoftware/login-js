@@ -4,14 +4,11 @@ import type { Session, User } from './types.ts';
 
 const ACCESS_TREE_CLAIM = 'ShiftSoftware/TypeAuth/Claims/AccessTree';
 
-// The user comes from the session: the details from TokenDTO.UserData, and the access trees from the access token,
-// which is the only place the server puts them.
 export function userFromSession(session: Session | null): User | null {
   if (!session) return null;
   const data = session.userData;
   const id = field(data, 'id');
   const companyType = field(data, 'companyType');
-  // Each field is read by type, so stored data edited into the wrong shape gives empty values instead of an error.
   return {
     id: typeof id === 'string' || typeof id === 'number' ? String(id) : '',
     username: text(field(data, 'username')),
@@ -26,7 +23,6 @@ export function userFromSession(session: Session | null): User | null {
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]);
 
-// Holds the current user and tells listeners when it changes. A refresh that returns the same user is not a change.
 export function createUserState(initialSession: Session | null) {
   let user = userFromSession(initialSession);
   let snapshot = JSON.stringify(user);

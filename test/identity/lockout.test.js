@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PASSWORD, SQL_DATABASE, USERNAME, liveClient, sql } from './helpers.js';
 
-// Identity allows 10 failed proofs per account in 15 minutes. The counter is reset afterwards in the local database,
-// so the account is usable again for the next run.
 test('too many wrong passwords lock the account, even for the right one', { skip: !SQL_DATABASE && 'set LOGINJS_SQL_DATABASE to the host database' }, async () => {
   const { auth } = liveClient();
   try {

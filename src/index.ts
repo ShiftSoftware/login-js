@@ -11,7 +11,6 @@ export type * from './types.ts';
 
 export const version = '0.1.0';
 
-// Builds one client. storage, fetch, now and navigate replace the browser's own for tests and other runtimes.
 export function create(options: Options): LoginClient {
   const { identityUrl, appId, storageKey = 'loginjs.session' } = options ?? ({} as Options);
   if (typeof identityUrl !== 'string' || !identityUrl) throw new TypeError('LoginJS: create needs identityUrl.');
@@ -42,7 +41,6 @@ export function create(options: Options): LoginClient {
     failures: 0,
     retryAt: 0,
     lastFailure: { kind: 'temporarilyUnavailable', cause: 'network' },
-    // Increased at sign-out, so a refresh that was running then cannot bring the session back.
     generation: 0,
     startSession(session) {
       store.write(session);

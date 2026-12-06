@@ -2,12 +2,10 @@ import { createHmac, createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { create } from '../../src/index.ts';
 
-// These tests run against a real ShiftIdentity host, by default TIQ Identity on its Development profile.
 export const IDENTITY_URL = process.env.LOGINJS_IDENTITY_URL ?? 'http://localhost:5105';
 export const USERNAME = process.env.LOGINJS_USERNAME ?? 'SuperUser';
 export const PASSWORD = process.env.LOGINJS_PASSWORD ?? '1';
 export const APP_ID = process.env.LOGINJS_APP_ID ?? 'loginjs-dev';
-// Only for the forced-password-change case, which sets a flag on the user in the local database.
 export const SQL_DATABASE = process.env.LOGINJS_SQL_DATABASE;
 
 export function memoryStorage() {
@@ -20,7 +18,6 @@ export function memoryStorage() {
   };
 }
 
-// A client on a clock that can be moved forward, so a refresh can be forced without waiting 15 minutes.
 export function liveClient(options = {}) {
   let offset = 0;
   const storage = options.storage ?? memoryStorage();
@@ -41,7 +38,6 @@ export function pkcePair() {
   return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
 }
 
-// RFC 6238 with the defaults ShiftIdentity uses: SHA-1, 6 digits, 30-second steps.
 export function totp(secret, at = Date.now()) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';
@@ -54,7 +50,6 @@ export function totp(secret, at = Date.now()) {
   return String((hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
 
-// A code is accepted once per 30-second step, so the next code waits for a new step.
 export async function nextTotp(secret, used) {
   for (;;) {
     const code = totp(secret);

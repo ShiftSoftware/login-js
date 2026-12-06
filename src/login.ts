@@ -8,7 +8,6 @@ const LOGIN = '/api/identity/v2/login';
 const LOGIN_MFA = '/api/identity/v2/login/mfa';
 const CANCEL = '/api/identity/v2/operations/cancel';
 
-// Headless sign-in. The verifier proves on the MFA step that it is the same device that sent the password.
 export async function signIn(context: Context, credentials: { username: string; password: string }): Promise<SignInResult> {
   const { username, password } = credentials ?? {};
   if (typeof username !== 'string' || typeof password !== 'string') {
@@ -29,7 +28,6 @@ export async function completeMfa(context: Context, code: string): Promise<SignI
   return interpret(context, response, pending.verifier);
 }
 
-// An MFA step left unfinished is cancelled on the server too, as the Blazor client does, so its handle stops working.
 export function cancelPendingMfa(context: Context): void {
   const pending = context.pendingMfa;
   context.pendingMfa = null;
@@ -55,7 +53,6 @@ function interpret(context: Context, response: Response, verifier: string): Sign
     const challenge = field(response.body, 'challenge');
     const step = stepName(field(challenge, 'step'));
     const handle = field(challenge, 'handle');
-    // Handles change at every step, so the newest one is kept.
     if (step === 'existingMfa' && handle) {
       context.pendingMfa = { handle, verifier };
       return { kind: 'mfaRequired' };
@@ -67,7 +64,6 @@ function interpret(context: Context, response: Response, verifier: string): Sign
   if (kind === 'refused') {
     const reason = failureName(field(response.body, 'code'));
     if (reason === 'unavailable') return unavailable(response);
-    // A wrong MFA code can be retried with the same handle; any other refusal ends the sign-in.
     if (reason !== 'invalidProof') context.pendingMfa = null;
     return refused(reason, response.body);
   }
