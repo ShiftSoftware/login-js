@@ -1,0 +1,101 @@
+import type { Context } from './context.ts';
+import { type Response, field, isUnavailable, postJson } from './http.ts';
+import { failureName, sessionFromToken, stepName } from './protocol.ts';
+import type { Session, TokenResult } from './types.ts';
+
+// shortcut: v2/refresh refuses sessions from the app-code exchange (they belong to the app, not to Identity), so
+// those renew through the legacy api/Auth/Refresh. Move them to v2 when ShiftIdentity's v2/refresh accepts them.
+const REFRESH_ROUTES = { v2: '/api/identity/v2/refresh', app: '/api/Auth/Refresh' };
+
+// Refusals that mean "try again later". Every other refusal means the session cannot be renewed.
+const TRANSIENT = new Set(['unavailable', 'attemptsExhausted']);
+
+type RefreshAnswer =
+  | { kind: 'session'; token: unknown }
+  | { kind: 'refused'; reason: string; step?: string }
+  | { kind: 'unavailable' };
+
+export function getToken(context: Context): Promise<TokenResult> {
+  // Callers that arrive during a refresh share it, so only one request is ever in flight.
+  if (context.refreshing) return context.refreshing;
+  const session = context.store.read();
+  if (!session) return Promise.resolve(signInRequired('noSession'));
+
+  const now = context.now();
+  const left = session.accessExpiresAt - now;
+  if (left >= context.skewMs) return Promise.resolve(tokenAvailable(session));
+  if (session.refreshExpiresAt !== null && now >= session.refreshExpiresAt) {
+    return Promise.resolve(left > 0 ? tokenAvailable(session) : signInRequired('refreshTokenExpired'));
+  }
+  if (now < context.retryAt) {
+    return Promise.resolve(left > 0 ? tokenAvailable(session) : temporarilyUnavailable(context.retryAt - now));
+  }
+
+  const refreshing = refresh(context, session).finally(() => {
+    if (context.refreshing === refreshing) context.refreshing = null;
+  });
+  context.refreshing = refreshing;
+  return refreshing;
+}
+
+async function refresh(context: Context, session: Session): Promise<TokenResult> {
+  const generation = context.generation;
+  const response = await postJson(context, REFRESH_ROUTES[session.source] ?? REFRESH_ROUTES.v2, { refreshToken: session.refreshToken });
+  // Signed out while the refresh was running: drop its answer.
+  if (generation !== context.generation) return signInRequired('signedOut');
+
+  const answer = session.source === 'app' ? readLegacy(response) : readV2(response);
+  const now = context.now();
+  if (answer.kind === 'session') {
+    const renewed = sessionFromToken(answer.token, now, session.source);
+    if (renewed) {
+      context.failures = 0;
+      context.retryAt = 0;
+      context.startSession(renewed);
+      return tokenAvailable(renewed);
+    }
+  }
+  if (answer.kind === 'refused') {
+    context.endSession();
+    return signInRequired(answer.reason, answer.step);
+  }
+
+  context.failures += 1;
+  const delay = Math.min(context.backoffMaxMs, context.backoffInitialMs * 2 ** (context.failures - 1));
+  context.retryAt = now + delay;
+  const left = session.accessExpiresAt - now;
+  return left > 0 ? tokenAvailable(session) : temporarilyUnavailable(delay);
+}
+
+function readV2(response: Response): RefreshAnswer {
+  if (isUnavailable(response.status)) return { kind: 'unavailable' };
+  const kind = field(response.body, 'kind');
+  if (kind === 'session' && response.status === 200) return { kind: 'session', token: field(response.body, 'session') };
+  if (kind === 'refused') {
+    const reason = failureName(field(response.body, 'code'));
+    return TRANSIENT.has(reason) ? { kind: 'unavailable' } : { kind: 'refused', reason };
+  }
+  // A step is now owed, for example an administrator forced a password change.
+  if (kind === 'challenge') return { kind: 'refused', reason: 'challenge', step: stepName(field(field(response.body, 'challenge'), 'step')) };
+  return { kind: 'unavailable' };
+}
+
+// The legacy route answers { Entity: TokenDTO } or 400 with a message.
+function readLegacy(response: Response): RefreshAnswer {
+  if (isUnavailable(response.status)) return { kind: 'unavailable' };
+  if (response.status === 200) return { kind: 'session', token: field(response.body, 'entity') };
+  if (response.status === 400 || response.status === 401) return { kind: 'refused', reason: 'invalidGrant' };
+  return { kind: 'unavailable' };
+}
+
+function tokenAvailable(session: Session): TokenResult {
+  return { kind: 'tokenAvailable', token: session.accessToken, expiresAt: session.accessExpiresAt };
+}
+
+function signInRequired(reason: string, step?: string): TokenResult {
+  return step === undefined ? { kind: 'signInRequired', reason } : { kind: 'signInRequired', reason, step };
+}
+
+function temporarilyUnavailable(delayMs: number): TokenResult {
+  return { kind: 'temporarilyUnavailable', retryAfter: Math.ceil(delayMs / 1000) };
+}

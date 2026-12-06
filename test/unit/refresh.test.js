@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { challenge, client, refused, session, tokenDto } from './helpers.js';
+
+const LOGIN = '/api/identity/v2/login';
+const REFRESH = '/api/identity/v2/refresh';
+const LEGACY = '/api/Auth/Refresh';
+
+async function signedIn(routes) {
+  const setup = client({ [LOGIN]: [session(tokenDto({ refresh: 'refresh-1' }))], ...routes });
+  await setup.auth.signIn({ username: 'jane', password: 'x' });
+  return setup;
+}
+
+test('without a session getToken asks for sign-in', async () => {
+  const { auth } = client({});
+  assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'noSession' });
+});
+
+test('a fresh token is handed out without a request', async () => {
+  const { auth, identity } = await signedIn({});
+  assert.equal((await auth.getToken()).kind, 'tokenAvailable');
+  assert.equal(identity.calls.length, 1);
+});
+
+test('within a minute of expiry it refreshes once for many callers', async () => {
+  const renewed = tokenDto({ access: 'b.e30.s', refresh: 'refresh-2' });
+  const { auth, identity, time } = await signedIn({ [REFRESH]: [session(renewed)] });
+  time.advance(841_000);
+
+  const results = await Promise.all([auth.getToken(), auth.getToken(), auth.getToken()]);
+  assert.deepEqual(results.map((r) => r.token), ['b.e30.s', 'b.e30.s', 'b.e30.s']);
+  assert.equal(identity.calls.filter((c) => c.path === REFRESH).length, 1);
+  assert.equal(identity.calls.at(-1).body.refreshToken, 'refresh-1');
+});
+
+test('a refused refresh clears the session and tells listeners', async () => {
+  const { auth, time } = await signedIn({ [REFRESH]: [refused(2)] });
+  const seen = [];
+  auth.onUserChange((user) => seen.push(user));
+  time.advance(900_000);
+
+  assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'invalidGrant' });
+  assert.equal(auth.getUser(), null);
+  assert.deepEqual(seen, [null]);
+});
+
+test('an owed step after refresh asks for sign-in with the step', async () => {
+  const { auth, time } = await signedIn({ [REFRESH]: [challenge(1)] });
+  time.advance(900_000);
+  assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'challenge', step: 'passwordChange' });
+});
+
+test('an unreachable server keeps the session and backs off', async () => {
+  const { auth, identity, time } = await signedIn({ [REFRESH]: ['network', 'network', session()] });
+  time.advance(870_000);
+  // 30 seconds of access are left, so the old token is still handed out.
+  assert.equal((await auth.getToken()).kind, 'tokenAvailable');
+
+  time.advance(40_000);
+  assert.deepEqual(await auth.getToken(), { kind: 'temporarilyUnavailable', retryAfter: 4 });
+  assert.deepEqual(await auth.getToken(), { kind: 'temporarilyUnavailable', retryAfter: 4 });
+  assert.equal(identity.calls.filter((c) => c.path === REFRESH).length, 2);
+
+  time.advance(4_000);
+  assert.equal((await auth.getToken()).kind, 'tokenAvailable');
+  assert.notEqual(auth.getUser(), null);
+});
+
+test('a transient refusal is not a sign-out', async () => {
+  const { auth, time } = await signedIn({ [REFRESH]: [refused(8, 503)] });
+  time.advance(900_000);
+  assert.equal((await auth.getToken()).kind, 'temporarilyUnavailable');
+  assert.notEqual(auth.getUser(), null);
+});
+
+test('signing out during a refresh drops its answer', async () => {
+  let release;
+  const { auth, time, storage } = await signedIn({ [REFRESH]: [() => new Promise((resolve) => { release = resolve; })] });
+  time.advance(900_000);
+  const pending = auth.getToken();
+  await new Promise((resolve) => setImmediate(resolve));
+  await auth.signOut();
+  release(session());
+
+  assert.deepEqual(await pending, { kind: 'signInRequired', reason: 'signedOut' });
+  assert.equal(storage.items.size, 0);
+});
+
+test('app sessions renew through api/Auth/Refresh', async () => {
+  const { auth, identity, time, storage } = client({ [LEGACY]: [{ status: 200, body: { Entity: tokenDto({ access: 'c.e30.s' }) } }, { status: 400, body: { Message: { Body: 'Invalid refresh token' } } }] });
+  const appSession = { accessToken: 'a.e30.s', accessExpiresAt: time.now() + 10_000, refreshToken: 'r', refreshExpiresAt: null, userData: null, source: 'app' };
+  storage.setItem('loginjs.session', JSON.stringify(appSession));
+
+  assert.equal((await auth.getToken()).token, 'c.e30.s');
+  assert.equal(identity.calls[0].path, LEGACY);
+  time.advance(900_000);
+  assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'invalidGrant' });
+});
+
+test('an expired refresh token asks for sign-in without a request', async () => {
+  const { auth, identity, time } = await signedIn({});
+  time.advance(2_592_000_000);
+  assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'refreshTokenExpired' });
+  assert.equal(identity.calls.length, 1);
+});
